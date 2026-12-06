@@ -99,13 +99,15 @@ def load_subscribers(csv_source: str | None = None) -> list[dict]:
         return []
 
     headers = rows[0]
-    email_idx = _find_col(headers, ('email',))
-    grades_idx = _find_col(headers, ('grade',), exclude={i for i in (email_idx,) if i is not None})
-    used = {i for i in (email_idx, grades_idx) if i is not None}
-    freq_idx = _find_col(headers, ('frequency', 'how often', 'schedule'), exclude=used)
-    if freq_idx is not None:
-        used.add(freq_idx)
-    nick_idx = _find_col(headers, ('nickname', 'student name', 'kid', 'child'), exclude=used)
+    freq_idx = _find_col(headers, ('frequency', 'how often', 'schedule'))
+    used = {freq_idx} if freq_idx is not None else set()
+    email_idx = _find_col(headers, ('email address', 'email id', 'parent email', 'email'), exclude=used)
+    if email_idx is not None:
+        used.add(email_idx)
+    grades_idx = _find_col(headers, ('which grade', 'grades', 'grade'), exclude=used)
+    if grades_idx is not None:
+        used.add(grades_idx)
+    nick_idx = _find_col(headers, ('nickname', 'children name', 'student name', 'kid', 'child', 'optional'), exclude=used)
 
     if email_idx is None or grades_idx is None:
         raise ValueError(f"Subscriber CSV must have Email and Grades columns. Found headers: {headers}")

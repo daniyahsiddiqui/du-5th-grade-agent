@@ -66,6 +66,24 @@ class TestSubscribers(unittest.TestCase):
         self.assertEqual(parse_frequency_field("Once Weekly"), "weekly")
         self.assertEqual(parse_frequency_field("Pause / Unsubscribe"), "unsubscribe")
 
+    def test_exact_live_google_form_headers(self):
+        csv_text = (
+            'Timestamp,Parent email id ,Which grades are your children in ?,Reminder email Frequency ,"Optional : Children name & class. (Example :   3: Yusuf, 5: Aisha, 7: Omar)"\n'
+            '12/5/2026 20:30:00,parent1@gmail.com,"3rd Grade, 5th Grade, 7th Grade",Twice Weekly,"3: Yusuf, 5: Aisha, 7: Omar"\n'
+        )
+        with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False, encoding="utf-8") as f:
+            f.write(csv_text)
+            tmp_path = f.name
+        try:
+            subs = load_subscribers(tmp_path)
+            self.assertEqual(len(subs), 1)
+            self.assertEqual(subs[0]["email"], "parent1@gmail.com")
+            self.assertEqual(subs[0]["grades"], [3, 5, 7])
+            self.assertEqual(subs[0]["frequency"], "twice_weekly")
+            self.assertEqual(subs[0]["nicknames"], {3: "Yusuf", 5: "Aisha", 7: "Omar"})
+        finally:
+            os.remove(tmp_path)
+
 
 class TestScheduleAndScrapers(unittest.TestCase):
     def test_chicago_slot_cst_and_cdt(self):
