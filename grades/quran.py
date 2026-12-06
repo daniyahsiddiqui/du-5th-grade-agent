@@ -1,6 +1,6 @@
 """Unified Qur'an & Arabic parser supporting Mrs. Luteify (G5-8), Mrs. Awadallah (G2-4), and Mrs. Ghazawna (G1)."""
 import re
-from grades.common import fetch_site_text, ayah_range_after, merge_fragmented_lines, TEST_RE
+from grades.common import fetch_site_text, ayah_range_after, find_tests, merge_fragmented_lines, TEST_RE
 
 CANONICAL_SURAHS = {
     'jinn': 'Surah Al-Jinn',
@@ -17,12 +17,18 @@ CANONICAL_SURAHS = {
     'abasa': "Surah 'Abasa",
     'takwir': 'Surah At-Takwir',
     'infitar': 'Surah Al-Infitar',
+    'infitaar': 'Surah Al-Infitar',
     'mutaffifin': 'Surah Al-Mutaffifin',
+    'mutafifin': 'Surah Al-Mutaffifin',
+    'mutafifeen': 'Surah Al-Mutaffifin',
     'inshiqaq': 'Surah Al-Inshiqaq',
     'buruj': 'Surah Al-Buruj',
+    'burooj': 'Surah Al-Buruj',
     'tariq': 'Surah At-Tariq',
     'ala': "Surah Al-A'la",
     'ghashiyah': 'Surah Al-Ghashiyah',
+    'ghashiah': 'Surah Al-Ghashiyah',
+    'waqia': "Surah Al-Waqi'ah",
     'fajr': 'Surah Al-Fajr',
     'nuh': 'Surah Nuh',
     'maarij': 'Surah Al-Maarij',
@@ -41,6 +47,7 @@ CANONICAL_SURAHS = {
     'tahrim': 'Surah At-Tahrim',
     'kahf': 'Surat Al-Kahf',
     'duha': 'Surah Ad-Duha',
+    'dhuhaa': 'Surah Ad-Duha',
     'sharh': 'Surah Ash-Sharh',
     'asharh': 'Surah Ash-Sharh',
     'teen': 'Surah At-Tin',
@@ -161,8 +168,11 @@ def parse_quran(sublink, teacher='Mrs. Iman Luteify'):
                     hifz_ranges.extend([int(p) for p in rng.split(sep) if p.isdigit()])
         elif 'مراجعة' in line:
             k, surah = next_surah(idx)
-            if surah and surah.lower() not in ('surah a', 'surat a') and surah not in review_surahs:
+            if surah and surah.lower() not in ('surah', 'surat', 'surah a', 'surat a') and surah not in review_surahs:
                 review_surahs.append(surah)
+        elif 'unit test will be on' in low:
+            nxt_part = q_lines[idx + 1].strip() if idx + 1 < len(q_lines) else ''
+            quran_tests.append(f"Arabic {line.strip()} {nxt_part}".replace(' ,', ',').strip())
         elif line.strip() == 'TEST:':
             k, surah = next_surah(idx - 1)
             if surah:
@@ -194,6 +204,8 @@ def parse_quran(sublink, teacher='Mrs. Iman Luteify'):
         low = line.lower()
         if re.search(r'\bHW\b', line) and not arabic_unit:
             arabic_unit = line.replace('HW', '').strip()
+        elif ('العُطْلَة' in line or 'العطلة الأسبوعية' in line) and not arabic_unit:
+            arabic_unit = "العُطْلَة الأُسْبُوعِيَّة (Weekly Break / Weekend)"
         elif ('نُور الْعَرَبِيَّة' in line or 'noor al' in low) and not arabic_unit:
             # Look ahead 2 lines for unit title like '(in Classroom)' or Arabic title
             sub_parts = [p for p in q_lines[idx + 1:idx + 4] if len(p) < 40 and not p.startswith('Students')]
@@ -280,10 +292,14 @@ def parse_elementary_quran_awadallah(sublink, teacher='Mrs. Awadallah'):
         if "arabic of qur'an" in low or 'arabic:' in low:
             for nxt in merged[idx + 1:idx + 4]:
                 if len(nxt) > 8 and 'materials' not in nxt.lower():
-                    arabic_topics.append(nxt.replace("Insah'Allah,", "").replace("Insha'Allah,", "").strip(' ,'))
+                    cleaned_top = nxt.replace("Insah'Allah,", "").replace("Insha'Allah,", "").strip(' ,(:')
+                    if cleaned_top:
+                        arabic_topics.append(cleaned_top)
                     break
-        if TEST_RE.search(line) and 'festival' not in low:
-            tests.append(line)
+        if 'memorization quiz on' in low and idx + 1 < len(merged):
+            tests.append(f"{line} {merged[idx + 1]}".strip())
+        elif TEST_RE.search(line) and 'festival' not in low:
+            tests.extend(find_tests([line]))
 
     platforms = _extract_platforms(q_lines, q_links)
     week_title = ""

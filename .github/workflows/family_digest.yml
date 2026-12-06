@@ -39,6 +39,9 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Run Automated Unit Tests
+        run: python -m unittest discover -s tests -v
+
       - name: Install Arabic & Emoji Fonts for Chrome PDF/PNG Rendering
         run: |
           sudo apt-get update -qq

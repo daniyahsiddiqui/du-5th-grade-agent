@@ -155,7 +155,7 @@ def parse_ms_computers(grade: int, ref=None):
             if line not in tests:
                 tests.append(line)
         elif any(kw in low for kw in ['fast finisher', 'typing', 'nitro type', 'typing.com', 'edclub', 'complete', 'submit', 'assignment']) and len(line) < 180:
-            if not low.startswith('click ') and line.strip(' :.').lower() not in ('assignment', 'assignments', 'complete', 'submit') and line not in tasks:
+            if not low.startswith('click ') and line.strip(' :.').lower() not in ('assignment', 'assignments', 'complete', 'completed', 'submit') and line not in tasks:
                 tasks.append(line)
 
     return {

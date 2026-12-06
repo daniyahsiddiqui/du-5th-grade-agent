@@ -312,8 +312,36 @@ def parse_all_subjects():
     # ----------------------------------------------------
     # TEMPLATE 1: Language Arts & Spelling (Mrs. Tasneim)
     # ----------------------------------------------------
-    ela_header, ela_block = extract_current_week_block(raw_data['ela']['lines'])
+    ela_header, raw_ela_block = extract_current_week_block(raw_data['ela']['lines'])
     print(f"[SCRAPER] ELA current week block: {ela_header}")
+    ela_block = []
+    idx_e = 0
+    while idx_e < len(raw_ela_block):
+        cur = raw_ela_block[idx_e].strip()
+        if cur.lower() == 'ixl homework' and idx_e + 1 < len(raw_ela_block) and 'due' in raw_ela_block[idx_e + 1].lower():
+            cur = f"{cur} {raw_ela_block[idx_e + 1].strip()}"
+            idx_e += 2
+            ela_block.append(cur)
+            continue
+        if 'module' in cur.lower() and idx_e + 1 < len(raw_ela_block) and raw_ela_block[idx_e + 1].strip().isdigit():
+            mod_num = raw_ela_block[idx_e + 1].strip()
+            cur = f"Module {mod_num}"
+            idx_e += 2
+            if idx_e < len(raw_ela_block) and raw_ela_block[idx_e].strip() in ('-', '–', ':'):
+                idx_e += 1
+            if idx_e < len(raw_ela_block) and len(raw_ela_block[idx_e].strip()) < 50:
+                cur = f"{cur}: {raw_ela_block[idx_e].strip().title()}"
+                idx_e += 1
+            ela_block.append(cur)
+            continue
+        if cur and idx_e + 1 < len(raw_ela_block) and raw_ela_block[idx_e + 1].strip()[:1].islower():
+            cur = f"{cur} {raw_ela_block[idx_e + 1].strip()}"
+            idx_e += 2
+            ela_block.append(cur)
+            continue
+        ela_block.append(cur)
+        idx_e += 1
+
     ela_module_parts = []
     ela_focus = []
     ela_writing = []
@@ -373,9 +401,9 @@ def parse_all_subjects():
                     spelling_words.append(w)
 
     # Check if the spelling list is current with the active week
-    curr_week_match = re.search(r'W(?:eek)?\s*(\d+)', ela_header, re.IGNORECASE)
+    curr_week_match = re.search(r'W(?:eek)?\s*(\d(?:\s*\d)?)', ela_header, re.IGNORECASE)
     if curr_week_match and spelling_week_num:
-        curr_week_num = int(curr_week_match.group(1))
+        curr_week_num = int(re.sub(r'\s+', '', curr_week_match.group(1)))
         if spelling_week_num < curr_week_num:
             print(f"[SCRAPER] Hiding Spelling section: list is for Week {spelling_week_num}, active week is Week {curr_week_num}")
             spelling_words = []
@@ -425,17 +453,21 @@ def parse_all_subjects():
         while i < len(block):
             item = block[i]
             low = item.lower()
-            if item == 'NO' and i + 1 < len(block) and 'ixl' in block[i + 1].lower():
+            if item.upper() == 'NO' and i + 1 < len(block) and 'ixl' in block[i + 1].lower():
                 ixl_due = "No IXL homework this week"
                 i += 2
                 if i < len(block) and len(block[i]) < 10:
                     i += 1
                 continue
+            if low == 'ixl homework' and i + 1 < len(block) and 'due' in block[i + 1].lower():
+                ixl_due = f"{item} {block[i + 1]}"
+                after_ixl = True
+                i += 2
+                continue
             if 'ixl' in low and 'due' in low:
                 ixl_due = item
                 after_ixl = True
             elif after_ixl and len(item) < 90 and not TEST_RE.search(item) and 'homework' not in low:
-                # Do not treat stray numbers or fragments as IXL items
                 if not item.isdigit() and len(item) > 3:
                     ixl_items.append(item)
             elif any(k in low for k in ['module', 'unit', 'studying about', 'chapter']) and not TEST_RE.search(item):
@@ -446,6 +478,12 @@ def parse_all_subjects():
                 i += 1
             elif 'youtube' in low:
                 video_summary = f"Watch video: {item}"
+            elif low.startswith('homework') and item.rstrip().endswith(':'):
+                parts = [item.rstrip(' :')]
+                while i + 1 < len(block) and not TEST_RE.search(block[i + 1]) and 'ixl' not in block[i + 1].lower() and len(block[i + 1]) < 80:
+                    i += 1
+                    parts.append(block[i])
+                tasks.append(f"{parts[0]}: {', '.join(parts[1:])}" if len(parts) > 1 else item)
             elif low.startswith('homework') or 'project' in low or 'experiment' in low:
                 tasks.append(item)
             i += 1

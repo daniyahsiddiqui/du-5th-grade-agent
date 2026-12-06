@@ -156,17 +156,31 @@ def _parse_ms_math(grade: int, ref=None):
             blocks[-1][1].append(line)
     alg_tasks, alg_tests = [], []
     if blocks:
-        # Pick block containing ref month/day or first/last active block
         chosen = blocks[0][1]
         for hdr, b_lines in blocks:
             joined_b = ' '.join(b_lines[:10])
             if f"{ref.month}/" in joined_b:
                 chosen = b_lines
                 break
-        for l in chosen[:12]:
-            if TEST_RE.search(l):
+        stitched = []
+        idx_a = 0
+        while idx_a < len(chosen):
+            cur = chosen[idx_a].strip()
+            if re.match(r'^\d{1,2}/\d{1,2}\b', cur):
+                parts = [cur]
+                idx_a += 1
+                while idx_a < len(chosen) and not re.match(r'^\d{1,2}/\d{1,2}\b', chosen[idx_a].strip()):
+                    parts.append(chosen[idx_a].strip())
+                    idx_a += 1
+                stitched.append(re.sub(r'\s+', ' ', ' '.join(parts)))
+            else:
+                if len(cur) > 5:
+                    stitched.append(cur)
+                idx_a += 1
+        for l in stitched[:10]:
+            if TEST_RE.search(l) and 'review' not in l.lower():
                 alg_tests.append(l)
-            elif len(l) > 3 and l not in alg_tasks:
+            elif len(l) > 4 and l not in alg_tasks:
                 alg_tasks.append(l)
 
     out = {

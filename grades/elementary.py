@@ -269,9 +269,11 @@ def parse_grade_4():
     for idx, l in enumerate(merged_hw):
         up = l.upper()
         low = l.lower()
-        if 'hmh-' in low or ('module' in low and 'homework' in low):
-            parts = [l] + [p for p in merged_hw[idx + 1:idx + 4] if 'math(' not in p.lower() and not p.lower().startswith('due') and len(p) < 70]
-            math_tasks.append(' '.join(parts))
+        if 'hmh-' in low:
+            parts = [l] + [p for p in merged_hw[idx + 1:idx + 5] if 'math(' not in p.lower() and not p.lower().startswith('due') and len(p) < 70]
+            joined_hmh = re.sub(r'Lesson\s+0\s+(\d)', r'Lesson 0\1', ' '.join(parts))
+            joined_hmh = re.sub(r'\s+,', ',', joined_hmh)
+            math_tasks.append(joined_hmh)
         elif up.startswith('MATH - IXL') or up.startswith('MATH IXL'):
             math_ixls.append(l.split('IXL', 1)[1].strip(' -:'))
         elif up.startswith('ELA') and 'IXL' in up:
