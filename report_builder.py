@@ -32,55 +32,49 @@ def find_chrome_binary():
     return None
 
 
-def generate_pdf_from_html(html_path, pdf_path):
+def _run_headless_chrome(extra_args, html_path, timeout=35):
     chrome_path = find_chrome_binary()
     if not chrome_path:
-        print("[PDF GENERATION WARNING] Chrome/Chromium binary not found.")
-        return None
-    try:
-        cmd = [
-            chrome_path,
-            "--headless",
-            "--no-sandbox",
-            "--disable-gpu",
-            "--disable-dev-shm-usage",
-            "--no-first-run",
-            "--no-default-browser-check",
-            f"--print-to-pdf={pdf_path}",
-            f"file://{os.path.abspath(html_path)}",
-        ]
-        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+        return False, "Chrome/Chromium binary not found."
+    import sys
+    modes = ["--headless=new", "--headless"] if sys.platform.startswith("linux") else ["--headless", "--headless=new"]
+    last_err = ""
+    for mode in modes:
+        try:
+            cmd = [
+                chrome_path,
+                mode,
+                "--no-sandbox",
+                "--disable-gpu",
+                "--disable-dev-shm-usage",
+                "--no-first-run",
+                "--no-default-browser-check",
+                *extra_args,
+                f"file://{os.path.abspath(html_path)}",
+            ]
+            subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=timeout)
+            return True, ""
+        except Exception as e:
+            last_err = str(e)
+    return False, last_err
+
+
+def generate_pdf_from_html(html_path, pdf_path):
+    ok, err = _run_headless_chrome([f"--print-to-pdf={pdf_path}"], html_path)
+    if ok and os.path.exists(pdf_path):
         print(f" Saved Printable PDF Report: {pdf_path}")
         return pdf_path
-    except Exception as e:
-        print(f"[PDF GENERATION WARNING] Headless Chrome PDF generation error: {e}")
-        return None
+    print(f"[PDF GENERATION WARNING] Headless Chrome PDF generation error: {err}")
+    return None
 
 
 def generate_png_from_html(html_path, png_path):
-    chrome_path = find_chrome_binary()
-    if not chrome_path:
-        print("[PNG GENERATION WARNING] Chrome/Chromium binary not found.")
-        return None
-    try:
-        cmd = [
-            chrome_path,
-            "--headless",
-            "--no-sandbox",
-            "--disable-gpu",
-            "--disable-dev-shm-usage",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--window-size=1140,1650",
-            f"--screenshot={png_path}",
-            f"file://{os.path.abspath(html_path)}",
-        ]
-        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+    ok, err = _run_headless_chrome(["--window-size=1140,1650", f"--screenshot={png_path}"], html_path)
+    if ok and os.path.exists(png_path):
         print(f" Saved Concise 1-Page PNG Report Graphic: {png_path}")
         return png_path
-    except Exception as e:
-        print(f"[PNG GENERATION WARNING] Headless Chrome PNG generation error: {e}")
-        return None
+    print(f"[PNG GENERATION WARNING] Headless Chrome PNG generation error: {err}")
+    return None
 
 
 def generate_markdown_report(data, grade_name=None, child_name=None):

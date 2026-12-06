@@ -31,12 +31,13 @@ def _load_dotenv_if_present():
 
 def load_config():
     _load_dotenv_if_present()
+    raw_port = (os.environ.get("SMTP_PORT") or "").strip()
     config = {
         "sender_email": os.environ.get("SENDER_EMAIL", ""),
         "sender_password": os.environ.get("SENDER_PASSWORD") or os.environ.get("GMAIL_APP_PASSWORD", ""),
         "recipient_email": os.environ.get("RECIPIENT_EMAIL", ""),
-        "smtp_host": os.environ.get("SMTP_HOST", "smtp.gmail.com"),
-        "smtp_port": int(os.environ.get("SMTP_PORT", 587)),
+        "smtp_host": os.environ.get("SMTP_HOST") or "smtp.gmail.com",
+        "smtp_port": int(raw_port) if raw_port.isdigit() else 587,
         "form_url": os.environ.get("SUBSCRIPTION_FORM_URL", ""),
     }
 

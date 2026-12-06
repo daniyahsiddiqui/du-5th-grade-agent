@@ -234,6 +234,12 @@ def run_digest_dispatch(
     print(f"[SCHEDULE] Active delivery slot: {slot.upper()}")
 
     cfg = load_config()
+    csv_env_set = bool((subscribers_csv or os.environ.get("SUBSCRIBERS_CSV_URL", "")).strip())
+    print(
+        f"[CONFIG] SENDER_EMAIL={'SET' if cfg.get('sender_email') else 'MISSING'} | "
+        f"GMAIL_APP_PASSWORD={'SET' if cfg.get('sender_password') else 'MISSING'} | "
+        f"SUBSCRIBERS_CSV_URL={'SET' if csv_env_set else 'MISSING'}"
+    )
     all_subs = load_subscribers(subscribers_csv)
 
     # Backwards-compatible fallback if no subscriber sheet is configured yet

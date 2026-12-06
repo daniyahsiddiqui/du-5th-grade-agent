@@ -8,6 +8,42 @@ import urllib.request
 from grades import SUPPORTED_GRADES
 
 
+def sanitize_csv_source(raw: str) -> str:
+    """
+    Clean up common copy-paste artifacts in SUBSCRIBERS_CSV_URL secrets:
+    - Markdown links '[url](url)', surrounding quotes/backticks, or line-wrapped URLs with embedded newlines/spaces.
+    - Normal Google Sheets '/edit?gid=...' URLs -> converted automatically to '/export?format=csv&gid=...'.
+    """
+    s = (raw or "").strip().strip('"').strip("'").strip("`").strip()
+    if not s:
+        return ""
+
+    # Unwrap Markdown link [label](https://...)
+    md_match = re.search(r'\((https?://[^)\s]+)\)', s)
+    if md_match:
+        s = md_match.group(1)
+    elif 'http://' in s or 'https://' in s:
+        # Remove any accidental whitespace/newlines introduced when pasting into a multiline GitHub Secret box
+        idx = s.find('https://') if 'https://' in s else s.find('http://')
+        s = re.sub(r'\s+', '', s[idx:]).strip('"').strip("'").strip("`")
+
+    if any(form_pat in s.lower() for form_pat in ('docs.google.com/forms/', 'forms.gle/')):
+        raise ValueError(
+            "SUBSCRIBERS_CSV_URL points to a Google Form instead of the published Google Sheet CSV. "
+            "Open the linked Google Sheet -> File -> Share -> Publish to web -> CSV and use that link."
+        )
+
+    # Auto-convert Google Sheets /edit URL to /export?format=csv
+    m_edit = re.match(r'^(https://docs\.google\.com/spreadsheets/d/[A-Za-z0-9_-]+)/edit(.*)$', s)
+    if m_edit:
+        base_sheet, tail = m_edit.group(1), m_edit.group(2)
+        m_gid = re.search(r'gid=(\d+)', tail)
+        gid_part = f"&gid={m_gid.group(1)}" if m_gid else ""
+        s = f"{base_sheet}/export?format=csv{gid_part}"
+
+    return s
+
+
 def _fetch_csv_text(source: str) -> str:
     if source.startswith(('http://', 'https://')):
         req = urllib.request.Request(source, headers={'User-Agent': 'Mozilla/5.0'})
@@ -88,7 +124,7 @@ def load_subscribers(csv_source: str | None = None) -> list[dict]:
     Load subscribers from CSV URL or file path.
     Latest row per lowercase email wins (resubmitting the Google Form updates settings or unsubscribes).
     """
-    src = (csv_source or os.environ.get('SUBSCRIBERS_CSV_URL', '')).strip()
+    src = sanitize_csv_source(csv_source or os.environ.get('SUBSCRIBERS_CSV_URL', ''))
     if not src:
         return []
 

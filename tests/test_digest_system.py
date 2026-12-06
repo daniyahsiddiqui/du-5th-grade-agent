@@ -17,6 +17,7 @@ from subscribers import (
     parse_frequency_field,
     parse_grades_field,
     parse_nicknames_field,
+    sanitize_csv_source,
 )
 
 
@@ -60,6 +61,22 @@ class TestSubscribers(unittest.TestCase):
             self.assertEqual([s["email"] for s in wed_due], ["moma@gmail.com"])
         finally:
             os.remove(tmp_path)
+
+    def test_sanitize_csv_source(self):
+        self.assertEqual(
+            sanitize_csv_source("`https://docs.google.com/spreadsheets/d/e/ABC/pub?\ngid=1&output=csv`"),
+            "https://docs.google.com/spreadsheets/d/e/ABC/pub?gid=1&output=csv",
+        )
+        self.assertEqual(
+            sanitize_csv_source("[url](https://docs.google.com/spreadsheets/d/e/ABC/pub?output=csv)"),
+            "https://docs.google.com/spreadsheets/d/e/ABC/pub?output=csv",
+        )
+        self.assertEqual(
+            sanitize_csv_source("https://docs.google.com/spreadsheets/d/SHEET123/edit?gid=456#gid=456"),
+            "https://docs.google.com/spreadsheets/d/SHEET123/export?format=csv&gid=456",
+        )
+        with self.assertRaises(ValueError):
+            sanitize_csv_source("https://docs.google.com/forms/d/e/FORM123/viewform")
 
     def test_frequency_variants(self):
         self.assertEqual(parse_frequency_field("Twice Weekly (Sunday 9 AM & Wednesday 5 PM CST)"), "twice_weekly")
