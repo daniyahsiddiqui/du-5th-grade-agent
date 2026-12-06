@@ -4,6 +4,7 @@ import csv
 import io
 import os
 import re
+import urllib.error
 import urllib.request
 from grades import SUPPORTED_GRADES
 
@@ -44,11 +45,34 @@ def sanitize_csv_source(raw: str) -> str:
     return s
 
 
+def describe_csv_source(src: str) -> str:
+    """Log-safe description of the CSV URL (masks the sheet ID) to help debug secret typos."""
+    if not src.startswith(('http://', 'https://')):
+        return f"local file: {src}"
+    m = re.match(r'^(https?://[^/]+)(/spreadsheets/d/(?:e/)?)([^/?#]+)(/[^?#]*)?(\?[^#]*)?', src)
+    if not m:
+        return f"unrecognized URL shape (len={len(src)}, host={src.split('/')[2] if src.count('/') >= 2 else '?'})"
+    host, pre, sheet_id, path, query = m.groups()
+    return f"{host}{pre}{sheet_id[:6]}...({len(sheet_id)} chars){path or ''}{query or ''}"
+
+
 def _fetch_csv_text(source: str) -> str:
     if source.startswith(('http://', 'https://')):
         req = urllib.request.Request(source, headers={'User-Agent': 'Mozilla/5.0'})
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            return resp.read().decode('utf-8-sig', errors='replace')
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                return resp.read().decode('utf-8-sig', errors='replace')
+        except urllib.error.HTTPError as e:
+            hint = ""
+            if e.code in (401, 403):
+                hint = (
+                    " The Google Sheet is not publicly published as CSV. Open the sheet -> File -> Share -> "
+                    "Publish to web -> choose the responses tab + 'Comma-separated values (.csv)' -> Publish, "
+                    "then copy that exact link into the SUBSCRIBERS_CSV_URL GitHub secret."
+                )
+            raise RuntimeError(
+                f"HTTP {e.code} fetching subscriber CSV from {describe_csv_source(source)}.{hint}"
+            ) from e
     with open(source, 'r', encoding='utf-8-sig') as f:
         return f.read()
 

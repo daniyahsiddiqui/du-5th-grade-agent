@@ -241,7 +241,6 @@ def run_digest_dispatch(
         f"SUBSCRIBERS_CSV_URL={'SET' if csv_env_set else 'MISSING'}"
     )
     all_subs = load_subscribers(subscribers_csv)
-
     # Backwards-compatible fallback if no subscriber sheet is configured yet
     if not all_subs and cfg.get("recipient_email") and not subscribers_csv:
         fallback_emails = [e.strip() for e in cfg["recipient_email"].split(",") if e.strip()]
