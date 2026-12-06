@@ -1,61 +1,63 @@
-# 🤖 DU 5th Grade Weekly Agent & Parent WhatsApp Bot
+# 📋 DU Family Homework Digest Agent (Grades 1–8)
 
-Automated weekly homework scraper, 1-page printable checklist generator (HTML, Markdown, PDF), email dispatcher, and parent WhatsApp group Q&A bot for DU 5th Grade.
-
----
-
-## 📋 Features
-
-- 🌐 **Multi-Subject Live Scraper (`scraper.py`)**: Scrapes live Google Sites pages across all subjects (Homeroom, ELA, Math, Science, Social Studies, Qur'an & Arabic, Islamic Studies, Computers) and dynamically follows current week sub-pages.
-- 🔲 **Printable 1-Page Digest & PDF (`report_builder.py`)**: Generates an 8.5"x11" printable 1-page HTML report (`latest_report.html`), Markdown digest, and PDF document with checkboxes for student tracking.
-- 📧 **Automated Email Dispatcher (`email_sender.py`)**: Sends rich HTML email digests directly to parents every Sunday morning with `latest_report.pdf` attached.
-- 💬 **WhatsApp Parent Q&A Bot (`whatsapp_engine.py` & `whatsapp_bridge/index.js`)**: Connects to your parent WhatsApp group (`Test_1`) to answer parent queries instantly (`!due`, `!tests`, `!quran`, `!ixl`, `!spelling`, `!all`, `@bot`).
-- ⚡ **GitHub Actions Automated Sunday Runner (`.github/workflows/weekly_agent.yml`)**: 100% free automated Sunday morning scraper & email dispatcher.
+Automated weekly & twice-weekly homework scraper, printable PDF checklist generator, 1-page dashboard PNG renderer, and multi-parent subscription email dispatcher for **Darul Uloom Academy (Grades 1–8)**.
 
 ---
 
-## 🚀 Quick Start
+## ✨ Features
 
-### 1. Installation
-```bash
-git clone https://github.com/<your-username>/du-5th-grade-agent.git
-cd du-5th-grade-agent
-```
-
-### 2. Configure Email & WhatsApp Group Settings
-Copy `config.example.json` to `config.json` and fill in your email details:
-```json
-{
-  "sender_email": "your_email@gmail.com",
-  "sender_password": "your_16_char_app_password",
-  "recipient_email": "parent1@gmail.com, parent2@gmail.com",
-  "smtp_host": "smtp.gmail.com",
-  "smtp_port": 587,
-  "whatsapp_group_name": "Test_1"
-}
-```
-
-### 3. Run Manually Anytime
-```bash
-python3 agent.py --run-now
-```
-
-### 4. Start WhatsApp Personal Account Bot
-```bash
-./start_whatsapp_bot.sh
-```
-Scan the terminal QR code with your WhatsApp phone under **Linked Devices**.
+- **Grades 1–8 Unified Scraper (`grades/`)**: Scrapes each subscribed grade **once per run** across live DU Google Sites (ELA, Math, Science, Social Studies / History / Geography, Qur'an & Arabic, Islamic Studies, and Computers).
+- **Multi-Child Single Email (`send_digests.py`)**: A parent with children in multiple grades (e.g., Grades 3, 5, and 7) receives **1 combined email** with:
+  - A combined **All Children's Upcoming Tests & Deadlines** alert box at the top
+  - **1 separate printable PDF per child** attached (`Grade3_Yusuf_YYYY-MM-DD.pdf`, `Grade5_Aisha_YYYY-MM-DD.pdf`, `Grade7_Omar_YYYY-MM-DD.pdf`)
+  - Each child's **Option 1 Modern Card Dashboard PNG** rendered inline
+- **Google Form + Sheet Subscriptions (`subscribers.py`)**: Parents sign up or update preferences anytime via a Google Form; latest submission per email wins.
+- **Exact Central Time Scheduling (`.github/workflows/family_digest.yml`)**: Runs automatically at **Sunday 9:00 AM Central** (weekly + twice-weekly subscribers) and **Wednesday 5:00 PM Central** (twice-weekly subscribers), handling CST/CDT daylight saving automatically.
 
 ---
 
-## 📅 Supported WhatsApp Bot Commands
+## 📝 Google Form Setup (4 Questions)
 
-| Command | Description |
-| :--- | :--- |
-| `!due` | Shows assignments and tests due tomorrow |
-| `!tests` | Lists upcoming tests and quizzes across all subjects |
-| `!quran` | Shows main Hifz assignment, review surahs, and Friday recitation |
-| `!ixl` | Lists assigned IXL skill codes and due dates |
-| `!spelling` | Displays current weekly spelling list |
-| `!all` / `!report` | Delivers complete weekly overview digest |
-# du-5th-grade-agent
+Create a Google Form linked to a Google Sheet with these fields:
+
+1. **Email Address** *(Short answer, required — or enable "Collect email addresses")*
+2. **Which grade(s) are your children in?** *(Checkboxes, required)*:
+   `1st Grade`, `2nd Grade`, `3rd Grade`, `4th Grade`, `5th Grade`, `6th Grade`, `7th Grade`, `8th Grade`
+3. **Child Nicknames (optional)** *(Short answer, optional)*:
+   Help text: `Example: 3: Yusuf, 5: Aisha, 7: Omar`
+4. **Email Frequency** *(Multiple choice, required)*:
+   - `Once Weekly (Sunday 9 AM CST)`
+   - `Twice Weekly (Sunday 9 AM & Wednesday 5 PM CST)`
+   - `Unsubscribe / Pause Emails`
+
+Then in the linked Google Sheet:
+- Click **File → Share → Publish to web**
+- Choose the **Form Responses 1** tab and **Comma-separated values (.csv)**, click **Publish**, and copy the link into the `SUBSCRIBERS_CSV_URL` GitHub Secret.
+
+---
+
+## 🔐 GitHub Secrets
+
+In **Settings → Secrets and variables → Actions**, configure:
+
+| Secret | Required | Description |
+| :--- | :---: | :--- |
+| `SENDER_EMAIL` | Yes | Gmail address sending the digests |
+| `GMAIL_APP_PASSWORD` | Yes | 16-character Google App Password |
+| `SUBSCRIBERS_CSV_URL` | Yes | Published CSV URL from the Google Form response Sheet |
+| `SUBSCRIPTION_FORM_URL` | Optional | Public Google Form URL (shown in email footer to update/unsubscribe) |
+
+---
+
+## 🚀 Local Commands
+
+```bash
+# Dry-run all 8 grades with sample multi-child subscribers (writes to outbox/)
+python3 send_digests.py --slot sunday --subscribers-csv subscribers.example.csv --grades 1,2,3,4,5,6,7,8 --dry-run
+
+# Dry-run Wednesday mid-week slot (only twice-weekly subscribers)
+python3 send_digests.py --slot wednesday --subscribers-csv subscribers.example.csv --dry-run
+
+# Run a single grade locally
+python3 agent.py --grade 5 --run-now
+```

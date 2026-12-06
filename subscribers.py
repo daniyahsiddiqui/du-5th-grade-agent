@@ -1,0 +1,150 @@
+"""Load and normalize parent subscriptions from a Google Form CSV URL or local CSV file."""
+from __future__ import annotations
+import csv
+import io
+import os
+import re
+import urllib.request
+from grades import SUPPORTED_GRADES
+
+
+def _fetch_csv_text(source: str) -> str:
+    if source.startswith(('http://', 'https://')):
+        req = urllib.request.Request(source, headers={'User-Agent': 'Mozilla/5.0'})
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return resp.read().decode('utf-8-sig', errors='replace')
+    with open(source, 'r', encoding='utf-8-sig') as f:
+        return f.read()
+
+
+def parse_grades_field(raw: str) -> list[int]:
+    """Parse '3rd Grade, 5th Grade, 7th Grade' or '3, 5, 7' -> [3, 5, 7]."""
+    if not raw:
+        return []
+    nums = [int(m) for m in re.findall(r'\b([1-8])(?:st|nd|rd|th)?\b', raw, re.IGNORECASE)]
+    return sorted({n for n in nums if n in SUPPORTED_GRADES})
+
+
+def parse_nicknames_field(raw: str, grades: list[int]) -> dict[int, str]:
+    """
+    Parse optional child nicknames:
+      - Keyed format: '3: Yusuf, 5: Aisha, 7: Omar' or '5th - Aisha; 7th - Omar'
+      - Positional format: 'Yusuf, Aisha, Omar' paired with sorted grades [3, 5, 7]
+    """
+    if not raw or not raw.strip():
+        return {}
+    parts = [p.strip() for p in re.split(r'[,\n;]+', raw) if p.strip()]
+    mapped: dict[int, str] = {}
+    positional: list[str] = []
+
+    for part in parts:
+        m = re.match(r'^(?:grade\s*)?([1-8])(?:st|nd|rd|th)?(?:\s*grade)?\s*[:=\-–]\s*(.+)$', part, re.IGNORECASE)
+        if m:
+            g = int(m.group(1))
+            name = re.sub(r'[^A-Za-z0-9 _\'-]', '', m.group(2)).strip()
+            if g in grades and name:
+                mapped[g] = name
+        else:
+            m2 = re.match(r'^(.+?)\s*[:=\-–(]\s*(?:grade\s*)?([1-8])(?:st|nd|rd|th)?\)?$', part, re.IGNORECASE)
+            if m2:
+                g = int(m2.group(2))
+                name = re.sub(r'[^A-Za-z0-9 _\'-]', '', m2.group(1)).strip()
+                if g in grades and name:
+                    mapped[g] = name
+            else:
+                clean_name = re.sub(r'[^A-Za-z0-9 _\'-]', '', part).strip()
+                if clean_name:
+                    positional.append(clean_name)
+
+    if not mapped and positional:
+        for g, name in zip(grades, positional):
+            mapped[g] = name
+    return mapped
+
+
+def parse_frequency_field(raw: str) -> str:
+    """Normalize frequency into 'weekly', 'twice_weekly', or 'unsubscribe'."""
+    low = (raw or '').strip().lower()
+    if any(k in low for k in ('unsub', 'stop', 'pause', 'remove', 'cancel', 'none')):
+        return 'unsubscribe'
+    if any(k in low for k in ('twice', 'two', '2x', 'wednesday', 'both', 'sun & wed', 'sun + wed')):
+        return 'twice_weekly'
+    return 'weekly'
+
+
+def _find_col(headers: list[str], keywords: tuple[str, ...], exclude: set[int] | None = None) -> int | None:
+    exclude = exclude or set()
+    for kw in keywords:
+        for idx, h in enumerate(headers):
+            if idx in exclude:
+                continue
+            if kw in h.strip().lower():
+                return idx
+    return None
+
+
+def load_subscribers(csv_source: str | None = None) -> list[dict]:
+    """
+    Load subscribers from CSV URL or file path.
+    Latest row per lowercase email wins (resubmitting the Google Form updates settings or unsubscribes).
+    """
+    src = (csv_source or os.environ.get('SUBSCRIBERS_CSV_URL', '')).strip()
+    if not src:
+        return []
+
+    raw_csv = _fetch_csv_text(src)
+    reader = csv.reader(io.StringIO(raw_csv))
+    rows = [r for r in reader if any(cell.strip() for cell in r)]
+    if len(rows) < 2:
+        return []
+
+    headers = rows[0]
+    email_idx = _find_col(headers, ('email',))
+    grades_idx = _find_col(headers, ('grade',), exclude={i for i in (email_idx,) if i is not None})
+    used = {i for i in (email_idx, grades_idx) if i is not None}
+    freq_idx = _find_col(headers, ('frequency', 'how often', 'schedule'), exclude=used)
+    if freq_idx is not None:
+        used.add(freq_idx)
+    nick_idx = _find_col(headers, ('nickname', 'student name', 'kid', 'child'), exclude=used)
+
+    if email_idx is None or grades_idx is None:
+        raise ValueError(f"Subscriber CSV must have Email and Grades columns. Found headers: {headers}")
+
+    by_email: dict[str, dict] = {}
+    for row in rows[1:]:
+        def cell(i):
+            return row[i].strip() if (i is not None and i < len(row)) else ''
+
+        email = cell(email_idx).lower()
+        if not email or '@' not in email:
+            continue
+        freq = parse_frequency_field(cell(freq_idx))
+        grades = parse_grades_field(cell(grades_idx))
+        nicknames = parse_nicknames_field(cell(nick_idx), grades)
+        by_email[email] = {
+            'email': email,
+            'grades': grades,
+            'nicknames': nicknames,
+            'frequency': freq,
+        }
+
+    active = [
+        sub for sub in by_email.values()
+        if sub['frequency'] != 'unsubscribe' and len(sub['grades']) > 0
+    ]
+    return active
+
+
+def filter_due_subscribers(subscribers: list[dict], slot: str) -> list[dict]:
+    """
+    slot:
+      - 'sunday': both 'weekly' and 'twice_weekly'
+      - 'wednesday': only 'twice_weekly'
+      - 'all': every active subscriber
+    """
+    s = slot.lower()
+    if s in ('sunday', 'all'):
+        return list(subscribers)
+    if s == 'wednesday':
+        return [sub for sub in subscribers if sub['frequency'] == 'twice_weekly']
+    raise ValueError(f"Unknown schedule slot: {slot}")

@@ -1,0 +1,75 @@
+name: DU Family Homework Digest (Grades 1-8)
+
+on:
+  schedule:
+    # Sunday 9:00 AM America/Chicago (14:00 UTC during CDT, 15:00 UTC during CST)
+    - cron: '0 14,15 * * 0'
+    # Wednesday 5:00 PM America/Chicago (22:00 UTC during CDT, 23:00 UTC during CST)
+    - cron: '0 22,23 * * 3'
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'Delivery slot to run'
+        required: true
+        default: 'sunday'
+        type: choice
+        options:
+          - 'sunday'
+          - 'wednesday'
+          - 'all'
+      dry_run:
+        description: 'Dry run only (build PDFs/emails without sending)'
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  send-family-digests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Arabic & Emoji Fonts for Chrome PDF/PNG Rendering
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-core fonts-noto-color-emoji fonts-hosny-amiri
+
+      - name: Run Multi-Parent Digest Orchestrator
+        env:
+          SENDER_EMAIL: ${{ secrets.SENDER_EMAIL }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          SUBSCRIBERS_CSV_URL: ${{ secrets.SUBSCRIBERS_CSV_URL }}
+          SUBSCRIPTION_FORM_URL: ${{ secrets.SUBSCRIPTION_FORM_URL }}
+          RECIPIENT_EMAIL: ${{ secrets.RECIPIENT_EMAIL }}
+          SMTP_HOST: "smtp.gmail.com"
+          SMTP_PORT: "587"
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            EXTRA_FLAG=""
+            if [ "${{ inputs.dry_run }}" = "true" ]; then
+              EXTRA_FLAG="--dry-run"
+            fi
+            python send_digests.py --slot "${{ inputs.slot }}" $EXTRA_FLAG
+          else
+            python send_digests.py --slot auto
+          fi
+
+      - name: Upload Generated Reports Artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: du-family-digest-reports
+          path: |
+            reports/
+            outbox/
+          if-no-files-found: ignore

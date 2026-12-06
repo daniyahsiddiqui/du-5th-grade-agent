@@ -264,6 +264,8 @@ def parse_all_subjects():
         raw_data[key] = {'url': url, 'lines': text_lines, 'links': links}
 
     extracted = {
+        'grade': 5,
+        'grade_name': '5th Grade',
         'scrape_date': datetime.now().strftime('%Y-%m-%d %H:%M'),
         'reference_date': ref.isoformat(),
         'upcoming_events': [],
@@ -484,7 +486,7 @@ def parse_all_subjects():
                 math_module = f"{line}: {nxt}"
         elif 'DeltaMath' in line:
             math_deltamath = True
-        elif 'IXL' in line:
+        elif 'IXL' in line and 'leaderboard' not in line.lower():
             code = line.replace('IXL/', '').replace('IXL', '').strip(' :-')
             if code and code not in math_ixl_codes:
                 math_ixl_codes.append(code)
@@ -504,214 +506,12 @@ def parse_all_subjects():
     # TEMPLATE 4: Qur'an & Arabic (Mrs. Iman Luteify)
     # ----------------------------------------------------
     quran_sublink = find_subpage_link(raw_data['quran']['links'])
-    q_lines = []
-    q_links = []
     if quran_sublink:
         print(f"[SCRAPER] Found Qur'an current week link: {quran_sublink}")
-        q_lines, q_links = fetch_site_text(quran_sublink)
-
-    quran_week = ""
-    for line in q_lines:
-        m = re.search(r'(Q\d+\s*Week\s*\d+.*)$', line, re.IGNORECASE)
-        if m:
-            quran_week = m.group(1).strip()
-            break
-
-    CANONICAL_SURAHS = {
-        'jinn': 'Surah Al-Jinn',
-        'muzzamil': 'Surah Al-Muzzammil',
-        'muzzammil': 'Surah Al-Muzzammil',
-        'muddathir': 'Surah Al-Muddaththir',
-        'muddaththir': 'Surah Al-Muddaththir',
-        'qiyamah': 'Surah Al-Qiyamah',
-        'insan': 'Surah Al-Insan',
-        'mursalat': 'Surah Al-Mursalat',
-        'nuh': 'Surah Nuh',
-        'maarij': 'Surah Al-Maarij',
-        'mulk': 'Surah Al-Mulk',
-        'qalam': 'Surah Al-Qalam',
-        'haqqah': 'Surah Al-Haqqah',
-        'kahf': 'Surat Al-Kahf',
-        'duha': 'Surah Ad-Duha',
-        'sharh': 'Surah Ash-Sharh',
-        'asharh': 'Surah Ash-Sharh',
-        'teen': 'Surah At-Tin',
-        'tin': 'Surah At-Tin',
-        'alaq': 'Surah Al-Alaq',
-        'qadr': 'Surah Al-Qadr',
-        'bayyina': 'Surah Al-Bayyinah',
-        'bayyinah': 'Surah Al-Bayyinah',
-        'balad': 'Surah Al-Balad',
-        'shams': 'Surah Ash-Shams',
-        'layl': 'Surah Al-Layl'
-    }
-
-    def clean_surah_name(lines, k):
-        raw = lines[k].strip(' :')
-        nxt = lines[k+1].strip(' :') if k + 1 < len(lines) else ''
-        # Case 1: Surah A + l-Jinn
-        if raw.lower() in ('surah a', 'surat a') and nxt.lower().startswith('l-'):
-            full = f"Surah Al-{nxt[2:]}"
-            for key, can in CANONICAL_SURAHS.items():
-                if key in full.lower():
-                    return can
-            return full
-        # Case 2: Surah Al- + Muzzamil
-        if raw.lower().endswith('-') and nxt:
-            full = f"{raw}{nxt}"
-            for key, can in CANONICAL_SURAHS.items():
-                if key in full.lower():
-                    return can
-            return full
-        # Case 3: Match canonical dict
-        for key, can in CANONICAL_SURAHS.items():
-            if key in raw.lower() or (nxt and key in nxt.lower() and not nxt.startswith('سُورة')):
-                return can
-        # Case 4: Handle '&' compound surahs like Surah Ad-Duha & Ash-Sharh
-        if '&' in nxt:
-            latin = re.findall(r'[A-Za-z][A-Za-z\'-]+', nxt.split('&', 1)[1])
-            if latin:
-                return f"{raw} & {' '.join(latin)}"
-        return raw
-
-    def next_surah(idx, lookahead=4):
-        for k in range(idx + 1, min(idx + 1 + lookahead, len(q_lines))):
-            if re.match(r'^Sura[ht]\b', q_lines[k], re.IGNORECASE):
-                return k, clean_surah_name(q_lines, k)
-        return None, None
-
-    main_hifz = ""
-    hifz_ranges = []
-    hifz_surah = ""
-    review_surahs = []
-    friday_recitation = ""
-    quran_tests = []
-    current_day = ""
-    day_names = ('monday', 'tuesday', 'wednesday', 'thursday', 'friday')
-
-    for idx, line in enumerate(q_lines):
-        low = line.lower().strip()
-        if low in day_names:
-            current_day = line.strip().title()
-        if line.strip() == 'حِفظ':
-            k, surah = next_surah(idx)
-            if surah:
-                hifz_surah = surah
-                rng = ayah_range_after(q_lines, k + 2, 8)
-                if rng and ('-' in rng or '–' in rng):
-                    sep = '–' if '–' in rng else '-'
-                    parts = rng.split(sep)
-                    hifz_ranges.extend([int(p) for p in parts if p.isdigit()])
-        elif 'مراجعة' in line:
-            k, surah = next_surah(idx)
-            if surah and surah not in review_surahs:
-                review_surahs.append(surah)
-        elif line.strip() == 'TEST:':
-            k, surah = next_surah(idx - 1)
-            if surah:
-                rng = ayah_range_after(q_lines, k + 2, 8)
-                day = f" on {current_day}" if current_day else ""
-                quran_tests.append(f"{surah}{' (Ayah ' + rng + ')' if rng else ''} Hifz Test{day}")
-        elif 'kahf' in low:
-            rng = ayah_range_after(q_lines, idx, 4)
-            friday_recitation = f"{line.strip()}{' (Ayah ' + rng + ')' if rng else ''}"
-
-    if hifz_surah and hifz_ranges:
-        main_hifz = f"{hifz_surah} (Ayah {min(hifz_ranges)}–{max(hifz_ranges)})"
-    elif hifz_surah:
-        main_hifz = hifz_surah
-
-    # Filter out main hifz surah from review surahs if other review surahs are present
-    if hifz_surah:
-        hifz_base = hifz_surah.replace('Surah ', '').replace('Surat ', '').lower()
-        distinct_reviews = [s for s in review_surahs if hifz_base not in s.lower()]
-        if distinct_reviews:
-            review_surahs = distinct_reviews
-
-    # Detect Arabic Activity Platforms (Blooket, Quizlet, Wordwall, Book/Worksheet, etc.)
-    arabic_platforms = []
-    for l in q_links:
-        low_link = l.lower()
-        if 'blooket' in low_link and 'Blooket Game' not in arabic_platforms:
-            arabic_platforms.append('Blooket Game')
-        elif 'quizlet' in low_link and 'Quizlet Flashcards' not in arabic_platforms:
-            arabic_platforms.append('Quizlet Flashcards')
-        elif 'wordwall' in low_link and 'Wordwall Activity' not in arabic_platforms:
-            arabic_platforms.append('Wordwall Activity')
-        elif 'liveworksheets' in low_link and 'Interactive Worksheet' not in arabic_platforms:
-            arabic_platforms.append('Interactive Worksheet')
-
-    # Meaningful Arabic extraction
-    arabic_unit = ""
-    arabic_topics = []
-    study_guide = ""
-    flashcards_list = []
-
-    for idx, line in enumerate(q_lines):
-        low = line.lower()
-        if 'blooket' in low and 'Blooket Game' not in arabic_platforms:
-            arabic_platforms.append('Blooket Game')
-        if 'quizlet' in low and 'Quizlet Flashcards' not in arabic_platforms:
-            arabic_platforms.append('Quizlet Flashcards')
-        if 'wordwall' in low and 'Wordwall Activity' not in arabic_platforms:
-            arabic_platforms.append('Wordwall Activity')
-        if ('notebook' in low or 'book page' in low) and 'Book/Notebook Practice' not in arabic_platforms:
-            arabic_platforms.append('Book/Notebook Practice')
-
-        if ('نُور الْعَرَبِيَّة' in line or 'noor al' in low or 'في الصف' in line) and not arabic_unit:
-            arabic_unit = "Noor Al-Arabiyyah Book 2 — In the Classroom (فِي الصَّفّ)"
-        elif re.search(r'\bHW\b', line) and not arabic_unit:
-            arabic_unit = line.replace('HW', '').strip()
-
-        if ('حَرف البَاء' in line or 'letter baa' in low or 'pronunciation of the letter' in low):
-            top = "Letter Baa (حرف الباء) Pronunciation & Reading"
-            if top not in arabic_topics:
-                arabic_topics.append(top)
-        elif ('يَفْتَحُ' in line or 'opens the door' in low or 'he opens' in low):
-            top = "Classroom Vocabulary: يفتح (opens), يكتب (writes), الباب (door), السبورة (board)"
-            if top not in arabic_topics:
-                arabic_topics.append(top)
-        elif ('question words' in low or 'ادوات الاستفهام' in line):
-            top = "Question Words / أدوات الاستفهام (Who, When, How, What, Why)"
-            if top not in arabic_topics:
-                arabic_topics.append(top)
-
-        if ('in the classroom hw' in low or 'في الصف' in line) and not study_guide:
-            study_guide = "In the Classroom HW (Due Friday, October 18)"
-        elif 'due date' in low and not study_guide:
-            parts = [line]
-            for k in range(idx + 1, min(idx + 5, len(q_lines))):
-                parts.append(q_lines[k])
-                if 'inshallah' in q_lines[k].lower():
-                    break
-            raw_sg = ' '.join(parts)
-            raw_sg = raw_sg.replace('Frida y,', 'Friday,').replace('October 1 8', 'October 18')
-            study_guide = raw_sg
-
-        if any(k in low for k in ['quizlet', 'wordwall', 'flashcard']) and len(line) < 100:
-            if line not in flashcards_list:
-                flashcards_list.append(line)
-
-    week_title = ""
-    match = re.search(r'Q(\d+)[\s_-]*Week\s*(\d+)', quran_week, re.IGNORECASE)
-    if match:
-        week_title = f"Quarter {match.group(1)} Week {int(match.group(2))}"
+    from grades.quran import parse_quran
+    quran_subject, week_title = parse_quran(quran_sublink)
     extracted['week_title'] = week_title or (ela_header.strip(' :') if ela_header else "")
-
-    extracted['subjects']['Qur\'an & Arabic'] = {
-        'template_type': 'quran',
-        'teacher': 'Mrs. Iman Luteify',
-        'week': quran_week,
-        'main_hifz': main_hifz,
-        'review_surahs': review_surahs,
-        'friday_recitation': friday_recitation,
-        'arabic_unit': arabic_unit,
-        'arabic_topics': arabic_topics,
-        'study_guide': study_guide,
-        'arabic_platforms': arabic_platforms,
-        'flashcards': flashcards_list,
-        'tests': quran_tests
-    }
+    extracted['subjects']["Qur'an & Arabic"] = quran_subject
 
     # ----------------------------------------------------
     # TEMPLATE 5: Islamic Studies (Mrs. Mubeen Fatima)
@@ -774,7 +574,7 @@ def parse_all_subjects():
             if area:
                 edclub_task = f"Edclub: {edclub_task} ({area.replace('Click on start under', '').strip()})"
         elif 'typing' in low and not typing_task:
-            typing_task = line
+            typing_task = "Practice typing on TypingClub / Edclub" if low.startswith('to go to') else line
         elif TEST_RE.search(line):
             comp_tests.append(line)
 

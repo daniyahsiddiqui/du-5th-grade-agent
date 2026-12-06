@@ -1,163 +1,119 @@
-import os
-import sys
 import argparse
+import json
+import os
+import shutil
+import sys
 from datetime import datetime
 
-# Local imports
-from scraper import parse_all_subjects
-from report_builder import generate_markdown_report, generate_html_report, generate_dashboard_html_report
-from email_sender import send_weekly_email, load_config
-
-import subprocess
-import shutil
+from email_sender import load_config, send_weekly_email
+from grades import grade_label, scrape_grade
+from report_builder import (
+    generate_dashboard_html_report,
+    generate_html_report,
+    generate_markdown_report,
+    generate_pdf_from_html,
+    generate_png_from_html,
+)
 
 REPORTS_DIR = os.path.join(os.path.dirname(__file__), 'reports')
 
-def ensure_reports_dir():
-    if not os.path.exists(REPORTS_DIR):
-        os.makedirs(REPORTS_DIR, exist_ok=True)
 
-def generate_pdf_from_html(html_path, pdf_path):
-    chrome_path = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-    if os.path.exists(chrome_path):
-        try:
-            cmd = [
-                chrome_path,
-                "--headless",
-                "--no-sandbox",
-                "--disable-gpu",
-                "--no-first-run",
-                "--no-default-browser-check",
-                f"--print-to-pdf={pdf_path}",
-                f"file://{os.path.abspath(html_path)}"
-            ]
-            subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=25)
-            print(f" Saved Printable PDF Report: {pdf_path}")
-            return pdf_path
-        except Exception as e:
-            print(f"[PDF GENERATION WARNING] Headless Chrome PDF generation error: {e}")
-    return None
+def build_grade_artifacts(grade=5, out_dir=None):
+    """Scrape one grade (1..8) and write JSON, MD, HTML, PDF, and Dashboard PNG."""
+    g = int(grade)
+    g_label = grade_label(g)
+    target_dir = out_dir or os.path.join(REPORTS_DIR, f"grade-{g}")
+    os.makedirs(target_dir, exist_ok=True)
+    os.makedirs(REPORTS_DIR, exist_ok=True)
 
-def generate_png_from_html(html_path, png_path):
-    chrome_path = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-    if os.path.exists(chrome_path):
-        try:
-            cmd = [
-                chrome_path,
-                "--headless",
-                "--no-sandbox",
-                "--disable-gpu",
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--window-size=1140,1600",
-                f"--screenshot={png_path}",
-                f"file://{os.path.abspath(html_path)}"
-            ]
-            subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=25)
-            print(f" Saved Concise 1-Page PNG Report Graphic: {png_path}")
-            return png_path
-        except Exception as e:
-            print(f"[PNG GENERATION WARNING] Headless Chrome PNG generation error: {e}")
-    return None
+    scraped_data = scrape_grade(g)
+    md_report = generate_markdown_report(scraped_data, grade_name=g_label)
+    html_report = generate_html_report(scraped_data, grade_name=g_label)
+    dash_html = generate_dashboard_html_report(scraped_data, grade_name=g_label)
 
-def run_agent(send_email=False, print_to_stdout=False):
+    date_stamp = datetime.now().strftime('%Y_%m_%d')
+    json_path = os.path.join(target_dir, "latest_data.json")
+    md_path = os.path.join(target_dir, f"report_{date_stamp}.md")
+    html_path = os.path.join(target_dir, "latest_report.html")
+    dash_path = os.path.join(target_dir, "latest_dashboard.html")
+    pdf_path = os.path.join(target_dir, f"DU_Grade_{g}_{date_stamp}.pdf")
+    png_path = os.path.join(target_dir, f"DU_Grade_{g}_{date_stamp}.png")
+    latest_pdf = os.path.join(target_dir, "latest_report.pdf")
+    latest_png = os.path.join(target_dir, "latest_report.png")
+
+    with open(json_path, 'w', encoding='utf-8') as f:
+        json.dump(scraped_data, f, indent=2, ensure_ascii=False)
+    with open(md_path, 'w', encoding='utf-8') as f:
+        f.write(md_report)
+    with open(html_path, 'w', encoding='utf-8') as f:
+        f.write(html_report)
+    with open(dash_path, 'w', encoding='utf-8') as f:
+        f.write(dash_html)
+
+    if generate_pdf_from_html(html_path, latest_pdf) and os.path.exists(latest_pdf):
+        shutil.copyfile(latest_pdf, pdf_path)
+    if generate_png_from_html(dash_path, latest_png) and os.path.exists(latest_png):
+        shutil.copyfile(latest_png, png_path)
+
+    return {
+        'grade': g,
+        'grade_name': g_label,
+        'data': scraped_data,
+        'md': md_report,
+        'html': html_report,
+        'dash_html': dash_html,
+        'json_path': json_path,
+        'md_path': md_path,
+        'html_path': html_path,
+        'dash_path': dash_path,
+        'pdf_path': latest_pdf if os.path.exists(latest_pdf) else None,
+        'png_path': latest_png if os.path.exists(latest_png) else None,
+    }
+
+
+def run_agent(grade=5, send_email=False, print_to_stdout=False):
     print("=" * 60)
-    print("🤖 Starting DU Weekly Agent Run...")
+    print(f"🤖 Starting DU {grade_label(grade)} Weekly Agent Run...")
     print(f"Timestamp: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
     print("=" * 60)
 
-    # 1. Scrape Live Site
-    print("[1/3] Scraping DU Google Sites network...")
-    scraped_data = parse_all_subjects()
+    bundle = build_grade_artifacts(grade=grade)
 
-    # 2. Build Reports
-    print("[2/3] Generating printable 1-page HTML, Markdown, PDF & PNG checklist reports...")
-    md_report = generate_markdown_report(scraped_data)
-    html_report = generate_html_report(scraped_data)
-    dashboard_html_report = generate_dashboard_html_report(scraped_data, grade_name="5th Grade")
-
-    ensure_reports_dir()
-    date_stamp = datetime.now().strftime('%Y_%m_%d')
-    md_path = os.path.join(REPORTS_DIR, f"report_{date_stamp}.md")
-    html_path = os.path.join(REPORTS_DIR, f"report_{date_stamp}.html")
-    pdf_path = os.path.join(REPORTS_DIR, f"report_{date_stamp}.pdf")
-    png_path = os.path.join(REPORTS_DIR, f"report_{date_stamp}.png")
-    latest_html_path = os.path.join(REPORTS_DIR, "latest_report.html")
-    latest_dash_path = os.path.join(REPORTS_DIR, "latest_dashboard.html")
-    latest_pdf_path = os.path.join(REPORTS_DIR, "latest_report.pdf")
-    latest_png_path = os.path.join(REPORTS_DIR, "latest_report.png")
-    latest_json_path = os.path.join(REPORTS_DIR, "latest_data.json")
-
-    import json
-    with open(latest_json_path, 'w', encoding='utf-8') as f:
-        json.dump(scraped_data, f, indent=2, ensure_ascii=False)
-
-    with open(md_path, 'w', encoding='utf-8') as f:
-        f.write(md_report)
-
-    with open(html_path, 'w', encoding='utf-8') as f:
-        f.write(html_report)
-
-    with open(latest_html_path, 'w', encoding='utf-8') as f:
-        f.write(html_report)
-
-    with open(latest_dash_path, 'w', encoding='utf-8') as f:
-        f.write(dashboard_html_report)
-
-    print(f" Saved Markdown Report: {md_path}")
-    print(f" Saved Printable HTML Report: {html_path}")
-    print(f" Saved Dashboard Graphic HTML: {latest_dash_path}")
-    print(f" Saved Structured JSON Dataset: {latest_json_path}")
-
-    # Generate 1-page PDF document
-    generated_pdf = generate_pdf_from_html(latest_html_path, latest_pdf_path)
-    if generated_pdf and os.path.exists(latest_pdf_path):
-        shutil.copyfile(latest_pdf_path, pdf_path)
-
-    # Generate concise 1-page PNG image graphic (Option 1 Dashboard format)
-    generated_png = generate_png_from_html(latest_dash_path, latest_png_path)
-    if generated_png and os.path.exists(latest_png_path):
-        shutil.copyfile(latest_png_path, png_path)
+    # Keep top-level reports/latest_* backwards-compatible when running a single grade
+    for src_key, dst_name in (
+        ('json_path', 'latest_data.json'),
+        ('html_path', 'latest_report.html'),
+        ('dash_path', 'latest_dashboard.html'),
+        ('pdf_path', 'latest_report.pdf'),
+        ('png_path', 'latest_report.png'),
+    ):
+        src = bundle.get(src_key)
+        if src and os.path.exists(src):
+            shutil.copyfile(src, os.path.join(REPORTS_DIR, dst_name))
 
     if print_to_stdout:
         print("\n" + "=" * 60)
-        print("REPORT PREVIEW:")
-        print("=" * 60)
-        print(md_report)
+        print(bundle['md'])
         print("=" * 60 + "\n")
 
-    # 3. Email Delivery
-    attachments_to_send = []
-    if os.path.exists(latest_pdf_path):
-        attachments_to_send.append(latest_pdf_path)
-    if os.path.exists(latest_png_path):
-        attachments_to_send.append(latest_png_path)
-    if not attachments_to_send:
-        attachments_to_send = [latest_html_path]
-
-    print(f"[3/3] Handling email delivery (attaching {[os.path.basename(a) for a in attachments_to_send]})...")
-    if send_email:
-        subject = f"📋 DU Weekly Digest & Checklist ({scraped_data.get('scrape_date', date_stamp)})"
-        success, msg = send_weekly_email(subject, html_report, md_report, attachment_path=attachments_to_send)
+    attachments = [p for p in (bundle['pdf_path'], bundle['png_path']) if p] or [bundle['html_path']]
+    cfg = load_config()
+    if send_email or (cfg.get("sender_email") and cfg.get("recipient_email")):
+        subject = f"📋 DU {bundle['grade_name']} Weekly Digest & Checklist ({bundle['data'].get('scrape_date', '')})"
+        _, msg = send_weekly_email(subject, bundle['html'], bundle['md'], attachment_path=attachments)
         print(f"Email Dispatch Result: {msg}")
     else:
-        cfg = load_config()
-        if cfg.get("sender_email") and cfg.get("recipient_email"):
-            subject = f"📋 DU Weekly Digest & Checklist ({scraped_data.get('scrape_date', date_stamp)})"
-            success, msg = send_weekly_email(subject, html_report, md_report, attachment_path=attachments_to_send)
-        else:
-            print("[INFO] Email credentials not configured in config.json. Report saved locally.")
+        print("[INFO] Email credentials not configured. Report saved locally.")
 
     print("\n Agent run complete!")
-    return html_path, md_path
+    return bundle['html_path'], bundle['md_path']
+
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description="DU 5th Grade Weekly Agent")
+    parser = argparse.ArgumentParser(description="DU Single-Grade Weekly Agent")
+    parser.add_argument('--grade', type=int, default=5, choices=range(1, 9), help="Grade number (1-8)")
     parser.add_argument('--run-now', action='store_true', help="Run scraper and generate reports now")
     parser.add_argument('--send-email', action='store_true', help="Force sending email digest")
     parser.add_argument('--print-report', action='store_true', help="Print markdown report to terminal")
-    
     args = parser.parse_args()
-
-    # Default to running now if no flags specified
-    run_agent(send_email=args.send_email, print_to_stdout=args.print_report or not sys.argv[1:])
+    run_agent(grade=args.grade, send_email=args.send_email, print_to_stdout=args.print_report)
